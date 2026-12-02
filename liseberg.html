@@ -9,8 +9,8 @@
 :root { --c: 16px; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { height: 100%; background: #111; overflow: hidden; }
-body { display: flex; align-items: center; justify-content: center; font-family: "C64", monospace; -webkit-font-smoothing: none; font-smooth: never; }
-#border { position: absolute; left: 50%; top: 50%; transform-origin: 50% 50%; background: #6C5EB5; padding: calc(var(--c) * 4) calc(var(--c) * 4.5); }
+body { position: fixed; inset: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-family: "C64", monospace; -webkit-font-smoothing: none; font-smooth: never; }
+#border { position: absolute; left: 50%; top: 50%; width: max-content; transform-origin: 50% 50%; background: #6C5EB5; padding: calc(var(--c) * 4) calc(var(--c) * 4.5); }
 #border.load { animation: none; }
 #stripes { position: absolute; inset: 0; display: none; }
 #border.load #stripes { display: block; }

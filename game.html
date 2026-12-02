@@ -30,14 +30,14 @@ function fit() {
   cv.style.width = Math.floor(W * s) + "px"; cv.style.height = Math.floor(H * s) + "px";
 }
 addEventListener("resize", fit); fit();
+const mk = (w, h) => { const o = document.createElement("canvas"); o.width = w; o.height = h; const x = o.getContext("2d"); x.imageSmoothingEnabled = false; return [o, x]; };
 
 // ---------- sprites ----------
 const ALIEN = new Image(); ALIEN.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAjCAYAAACOysqWAAABoUlEQVR4nMWWv0vDQBTH310FB1fFLeAs1tUOgqaIFRcncXKzk5BdO4qbYkCXjv4FLoJQTAcHZwVnIZt07mgjF32SPt87Lr/wA6Hl3eX7vXsv9xIAgYfnIJHGysydov96llQxp7BA30FcQ83oug1mbIPB+nkCMPn55fge+1xahevbXcXNYIOG48P7pPH+4rzS8OlE5UpRHnFcENRZg4awINZAznl+dJXiAXOvrmvlfwyqEg+Izv8eNORj7xH8rU2gRIMhLN61wYYuKm4w8eWbCbzNRlDIwCaeZf9yQzTRRcS98Si9qInVINtLbFv2xiOI5xbSi1uUaXziDtBkfkd+YmNGGDE7pl1Vu3ZFCZoqipZe4DT/HiOEsWxN6AeAcnnXehlxTBGNYW26zZ49RS559xhDCSeDbrMH22tXU2Lmf6cVwtHKKWssGkgfUUopVgTj0v1iL8KcRoMhHFy0f4uO+TaYeBanGnRaYToB0+FbWoUZyxoXroFPTLiiS+eBNaDbpFAx7tG11sAUKoaaTnLVaC6IhXahkoNWhtIGeF4M3M6/AHT1v8UeQmQCAAAAAElFTkSuQmCC";
 const JONAS = new Image(); JONAS.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAeCAYAAAA2Lt7lAAABfUlEQVR4nMWVv0rEQBDGJ+uBbyCp0odAEDmLK+18A7GzsknAZxGS4rrrfAWtLK/wFBGO7c/mEHwBFU4msrI3mdndxKg/CBy7N983f7KbCByUZbmBANI0haIoIm5PSUF1XQeJI1prkFB9grokJBp0RQsJqZ/0PgQ1pHjJxKrfyrxlMJR4SXQGG7LECAL4uLuFg/28tf7w+ASjwyNnrLeCnecbVhzB9fz9FfR91c8AxbN47MsBTvJT0US52iKJJ2d7zUNNnAZVVX1fVpjNbvwmiq9mL83DJYUXn03EvWbYGiSkPZTz6VXkbJFdSQi0VZSWwfX8YsNlnzBCZs2eiYkXDY4nl5Eknlgm9m97HhjvNOBYkYFK4r1P8nK9AJhtV2WEcc9U3BhPA2dgk8XjLxOSPV4VvnixRUZouV5sZWm3hJ4V3PPOwPzBCGWOs4B7nHFQBVTIN3TpPKiQ00ihYsaQM2ENuEFLuLL/ky+a4hbpmwAOfAftfyrogvk+IFzln30Sn+hxKvJiAAAAAElFTkSuQmCC";
 let FLASH = null;
 ALIEN.onload = () => {  // vit siluett för träff-blink
-  const o = document.createElement("canvas"); o.width = ALIEN.width; o.height = ALIEN.height;
-  const x = o.getContext("2d"); x.drawImage(ALIEN, 0, 0); x.globalCompositeOperation = "source-in";
+  const [o, x] = mk(ALIEN.width, ALIEN.height); x.drawImage(ALIEN, 0, 0); x.globalCompositeOperation = "source-in";
   x.fillStyle = "#fff"; x.fillRect(0, 0, o.width, o.height); FLASH = o;
 };
 const SHIP = [
@@ -57,6 +57,18 @@ function drawShip(x, y, flame) {
     g.fillStyle = ch === "b" ? (flame ? P.yellow : P.lred) : SC[ch]; g.fillRect(x + c, y + r, 1, 1);
   }
 }
+const BALL = [".xxxxx.", "xhhxxxx", "xhxxxxd", "xxxxxxd", "xxxxxdd", "xxxxddd", ".xdddd."];
+function drawBall(x, y, fl) {
+  for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) {
+    const ch = BALL[r][c]; if (ch === ".") continue;
+    g.fillStyle = fl ? P.white : ch === "h" ? P.white : ch === "d" ? P.green : P.lgreen; g.fillRect(x + c, y + r, 1, 1);
+  }
+}
+const OPT = ["..o..", ".oyo.", "oywyo", ".oyo.", "..o.."];
+function drawOpt(x, y) {
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) { const ch = OPT[r][c]; if (ch === ".") continue;
+    g.fillStyle = ch === "o" ? ((t >> 2) % 2 ? P.orange : P.lred) : ch === "y" ? P.yellow : P.white; g.fillRect(x + c, y + r, 1, 1); }
+}
 
 // ---------- text (C64 font) ----------
 function text(s, x, y, col, center, bg) {
@@ -67,24 +79,46 @@ function text(s, x, y, col, center, bg) {
   g.fillText(s, x, y);
 }
 
-// ---------- SID-ish music + sfx ----------
-let ac = null, master = null, musicOn = true, nextT = 0, stepN = 0;
+// ---------- SID: tre kanaler med pulsbreddsmodulering ----------
+let ac = null, master = null, musicOn = true, nextT = 0, stepN = 0, muted = false, CHN = null;
 function audio() {
-  if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination); }
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+    master = ac.createGain(); master.gain.value = 0.75; master.connect(comp).connect(ac.destination);
+    CHN = { lead: sidChan(0.33, 5000, 2), arp: sidChan(0.9, 4200, 1), bass: sidChan(1.7, 1800, 7) };
+    // eko på melodin, för det episka
+    const dl = ac.createDelay(1), fb = ac.createGain(), wet = ac.createGain();
+    dl.delayTime.value = STEP * 3; fb.gain.value = 0.32; wet.gain.value = 0.28;
+    CHN.lead.out.connect(dl); dl.connect(fb).connect(dl); dl.connect(wet).connect(master);
+  }
   if (ac.state === "suspended") ac.resume();
 }
-const pulse = (() => { let w = null; return () => {
-  if (w) return w; const n = 64, re = new Float32Array(n), im = new Float32Array(n), d = 0.25;
-  for (let k = 1; k < n; k++) re[k] = (2 / (k * Math.PI)) * Math.sin(k * Math.PI * d);
-  return w = ac.createPeriodicWave(re, im); }; })();
-const F = n => 440 * Math.pow(2, (n - 69) / 12);
-function voice(t, freq, dur, type, vol, slideTo) {
-  const o = ac.createOscillator(), e = ac.createGain();
-  if (type === "pulse") o.setPeriodicWave(pulse()); else o.type = type;
-  o.frequency.setValueAtTime(freq, t); if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-  e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(vol, t + 0.004);
-  e.gain.setValueAtTime(vol, t + dur * 0.6); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(e).connect(master); o.start(t); o.stop(t + dur + 0.02);
+// puls = sågtand minus fördröjd sågtand. Fördröjningen = pulsbredden, och en LFO på den ger PWM.
+function sidChan(lfoHz, cut, q) {
+  const o = ac.createOscillator(); o.type = "sawtooth";
+  const dl = ac.createDelay(0.1), inv = ac.createGain(), sum = ac.createGain();
+  inv.gain.value = -1; sum.gain.value = 0.5;
+  o.connect(sum); o.connect(dl).connect(inv).connect(sum);
+  const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = lfoHz; lg.gain.value = 0; lfo.connect(lg).connect(dl.delayTime);
+  const vib = ac.createOscillator(), vg = ac.createGain(); vib.frequency.value = 6; vg.gain.value = 0; vib.connect(vg).connect(o.detune);
+  const filt = ac.createBiquadFilter(); filt.type = "lowpass"; filt.frequency.value = cut; filt.Q.value = q;
+  const env = ac.createGain(); env.gain.value = 0;
+  sum.connect(filt).connect(env).connect(master);
+  o.start(); lfo.start(); vib.start();
+  return { o, dl, lg, vg, filt, env, out: env, f: 220 };
+}
+function pitch(c, t, f, depth, glide) {
+  c.o.frequency.cancelScheduledValues(t);
+  if (glide) { c.o.frequency.setValueAtTime(c.f, t); c.o.frequency.exponentialRampToValueAtTime(f, t + glide); }
+  else c.o.frequency.setValueAtTime(f, t);
+  c.dl.delayTime.setValueAtTime(0.5 / f, t); c.lg.gain.setValueAtTime(depth / f, t); c.f = f;
+}
+function gate(c, t, vol, dur, sus, rel) {
+  const e = c.env.gain; e.cancelScheduledValues(t);
+  e.setTargetAtTime(vol, t, 0.002);
+  if (sus !== undefined) e.setTargetAtTime(vol * sus, t + 0.03, 0.12);
+  if (dur) e.setTargetAtTime(0, t + dur, rel || 0.015);
 }
 let noiseBuf = null;
 function noise(t, dur, vol, hp) {
@@ -92,37 +126,123 @@ function noise(t, dur, vol, hp) {
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), e = ac.createGain();
   s.buffer = noiseBuf; f.type = "highpass"; f.frequency.value = hp || 4000;
   e.gain.setValueAtTime(vol, t); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(f).connect(e).connect(master); s.start(t); s.stop(t + dur + 0.02);
+  s.connect(f).connect(e).connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
 }
-// A-moll, 4 takter x 16 steg. Bas, arpeggio, melodi, hihat.
-const CHORDS = [[57,60,64], [53,57,60], [48,52,55], [55,59,62]];   // Am F C G
-const BASSN  = [33, 29, 36, 31];
-const MEL = [
-  [76,0,0,74, 72,0,71,0, 72,0,74,0, 76,0,0,0],
-  [77,0,0,76, 74,0,72,0, 69,0,0,0, 72,0,74,0],
-  [76,0,0,79, 76,0,74,0, 72,0,0,74, 76,0,0,0],
-  [74,0,0,71, 67,0,71,0, 74,0,79,0, 78,0,76,74]];
-const STEP = 60 / 138 / 4;
-function schedule() {
-  if (!ac || !musicOn) return;
-  if (nextT < ac.currentTime) nextT = ac.currentTime + 0.05;
-  while (nextT < ac.currentTime + 0.12) {
-    const bar = Math.floor(stepN / 16) % 4, s = stepN % 16, t = nextT, ch = CHORDS[bar];
-    const part = Math.floor(stepN / 64) % 2;  // var andra varv utan melodi
-    if (s % 2 === 0) voice(t, F(BASSN[bar] + (s % 4 === 2 ? 12 : 0)), STEP * 1.8, "triangle", 0.22);
-    voice(t, F(ch[s % 3] + 12), STEP * 0.9, "pulse", 0.045);
-    const m = MEL[bar][s]; if (m && part === 0) voice(t, F(m), STEP * 2.6, "pulse", 0.07);
-    if (part === 1 && s % 4 === 0) voice(t, F(ch[0] + 24), STEP * 3, "square", 0.03);
-    if (s % 2 === 1) noise(t, 0.03, 0.05);
-    if (s === 4 || s === 12) noise(t, 0.12, 0.12, 1200);
-    nextT += STEP; stepN++;
+function voice(t, freq, dur, type, vol, slideTo) {
+  const o = ac.createOscillator(), e = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t); if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(vol, t + 0.004);
+  e.gain.setValueAtTime(vol, t + dur * 0.6); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(e).connect(master); o.start(t); o.stop(t + dur + 0.02);
+}
+const F = n => 440 * Math.pow(2, (n - 69) / 12);
+const STEP = 60 / 150 / 4;
+// ---- låten: D-moll, egen, i Hubbard/Galway-andan ----
+const CHD = { Dm: [62, 65, 69], Bb: [58, 62, 65], C: [60, 64, 67], A: [57, 61, 64], Gm: [55, 58, 62], F: [53, 57, 60] };
+const ROOT = { Dm: 38, Bb: 34, C: 36, A: 33, Gm: 31, F: 41 };
+const SEC = {
+  I: { ch: ["Dm", "Dm", "Bb", "A"], lead: null },
+  A: { ch: ["Dm", "Bb", "C", "A", "Dm", "Bb", "Gm", "A"], lead: [
+    "D5 . . A4 D5 . F5 . A5 . . G5 F5 . E5 .",
+    "F5 . . D5 Bb4 . D5 . F5 . G5 . F5 . D5 .",
+    "E5 . . C5 G4 . C5 . E5 . G5 . A5 . G5 .",
+    "A5 . . . . . G5 . E5 . . . C#5 . . .",
+    "D6 . . . C6 . A5 . . . F5 . A5 . D6 .",
+    "F6 . . . E6 . D6 . . . Bb5 . D6 . F6 .",
+    "G6 . . F6 E6 . D6 . . . Bb5 . G5 . A5 .",
+    "A5 . . . . . . . - - E5 F5 G5 . A5 ."] },
+  B: { ch: ["F", "C", "Dm", "A", "Bb", "C", "A", "A"], lead: [
+    "A5 . . . . . . . C6 . . . . . . .",
+    "G5 . . . . . . . E5 . . . G5 . . .",
+    "F5 . . . . . . . A5 . . . D6 . . .",
+    "C#6 . . . . . . . E6 . . . . . . .",
+    "D6 . . . F6 . . . D6 . Bb5 . F5 . . .",
+    "E6 . . . G6 . . . E6 . C6 . G5 . . .",
+    "A5 . C#6 . E6 . A6 . E6 . C#6 . A5 . E5 .",
+    "A5 . . . . . . . . . . . - - - -"] },
+};
+const ORDER = ["I", "A", "B", "A", "B"], LOOPBAR = 4;
+const BARS = [], LEADTOK = [];
+for (const k of ORDER) SEC[k].ch.forEach((c, i) => {
+  BARS.push({ c, sec: k, i });
+  const toks = SEC[k].lead ? SEC[k].lead[i].split(/\s+/) : Array(16).fill("-");
+  if (toks.length !== 16) console.error("takt", k, i, toks.length);
+  LEADTOK.push(...toks);
+});
+const NN = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const LEAD = LEADTOK.map((tk, i) => {
+  if (tk === ".") return null;
+  if (tk === "-") return { rest: true };
+  const m = tk.match(/^([A-G])(#|b)?(\d)$/), n = 12 * (+m[3] + 1) + NN[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
+  let d = 1; while (LEADTOK[i + d] === ".") d++;
+  return { n, d };
+});
+const TOTAL = BARS.length * 16, LOOPSTEP = LOOPBAR * 16;
+const BASSPAT = {
+  I: [0, null, null, 0, null, null, 0, null, 0, null, null, 0, null, 12, null, 0],
+  A: [0, 0, 12, 0, 0, 12, 0, 12, 0, 0, 12, 0, 0, 12, 7, 12],
+  B: [0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 7, 19, 7, 12] };
+const ARPGATE = [1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
+function kick(t) { voice(t, 160, 0.14, "triangle", 0.55, 38); noise(t, 0.02, 0.15, 2000); }
+function snare(t, v) { noise(t, 0.16, 0.22 * (v || 1), 1400); voice(t, 230, 0.07, "triangle", 0.25 * (v || 1), 120); }
+function tom(t, f) { voice(t, f, 0.16, "triangle", 0.4, f * 0.45); }
+function hat(t, v) { noise(t, 0.025, 0.06 * (v || 1), 7000); }
+function playStep(i, t) {
+  const b = BARS[i >> 4], s = i & 15, sec = b.sec, last = b.i === SEC[sec].ch.length - 1;
+  // bas med filtersvep
+  const bo = BASSPAT[sec][s];
+  if (s === 0) {
+    const fq = CHN.bass.filt.frequency; fq.cancelScheduledValues(t);
+    if (sec === "I") { fq.setValueAtTime(200 + b.i * 500, t); fq.linearRampToValueAtTime(700 + b.i * 600, t + STEP * 16); }
+    else if (sec === "B") { fq.setValueAtTime(350, t); fq.exponentialRampToValueAtTime(3200, t + STEP * 15); }
+    else fq.setValueAtTime(1700, t);
   }
+  if (bo !== null) { pitch(CHN.bass, t, F(ROOT[b.c] + bo), 0.32); gate(CHN.bass, t, 0.3, STEP * 0.75); }
+  // ackord som snabb arpeggio, 50 Hz som på en riktig C64
+  if (sec !== "I" || b.i >= 2) {
+    const ch = CHD[b.c], oct = sec === "B" ? 12 : 0;
+    if (sec === "A" || ARPGATE[s]) {
+      for (let k = 0; k < 5; k++) { const f = F(ch[(s * 5 + k) % 3] + oct); const tt = t + k * STEP / 5;
+        CHN.arp.o.frequency.setValueAtTime(f, tt); CHN.arp.dl.delayTime.setValueAtTime(0.5 / f, tt); CHN.arp.lg.gain.setValueAtTime(0.3 / f, tt); }
+      gate(CHN.arp, t, sec === "B" ? 0.1 : 0.075, sec === "B" ? STEP * 0.8 : 0);
+    } else gate(CHN.arp, t, 0, 0);
+  }
+  // melodi med glid och fördröjt vibrato
+  const ev = LEAD[i];
+  if (ev && ev.rest) gate(CHN.lead, t, 0, 0);
+  else if (ev) {
+    const dur = ev.d * STEP, glide = ev.d >= 2 && CHN.lead.f > 60 ? 0.035 : 0;
+    pitch(CHN.lead, t, F(ev.n), 0.38, glide);
+    gate(CHN.lead, t, 0.2, dur - 0.02, 0.75, 0.04);
+    const v = CHN.lead.vg.gain; v.cancelScheduledValues(t); v.setValueAtTime(0, t);
+    if (ev.d >= 3) v.linearRampToValueAtTime(28, t + Math.min(dur, 0.32));
+  }
+  // trummor
+  if (sec === "I") { if (s === 0 || s === 8) kick(t); if (b.i >= 2 && s % 2) hat(t); if (b.i === 3 && s >= 12) snare(t, 0.4 + (s - 12) * 0.2); return; }
+  if (last && s >= 10) { if (s % 2 === 0) tom(t, 260 - (s - 10) * 35); else snare(t, 0.7); return; }
+  const kicks = sec === "B" ? [0, 3, 6, 8, 11, 14] : [0, 8, 10];
+  if (kicks.includes(s)) kick(t);
+  if (s === 4 || s === 12) snare(t);
+  if (s % 2) hat(t); else if (sec === "B") hat(t, 0.5);
+}
+function schedule() {
+  if (!ac) return;
+  if (!musicOn) { if (!muted) for (const c of Object.values(CHN)) { c.env.gain.cancelScheduledValues(ac.currentTime); c.env.gain.setTargetAtTime(0, ac.currentTime, 0.02); } muted = true; return; }
+  muted = false;
+  if (nextT < ac.currentTime) nextT = ac.currentTime + 0.05;
+  while (nextT < ac.currentTime + 0.15) { playStep(stepN, nextT); nextT += STEP; if (++stepN >= TOTAL) stepN = LOOPSTEP; }
 }
 const sfx = {
-  shot() { if (ac) voice(ac.currentTime, 1600, 0.08, "square", 0.05, 300); },
+  shot() { if (ac) voice(ac.currentTime, 1600, 0.07, "square", 0.035, 300); },
+  laser() { if (ac) voice(ac.currentTime, 2400, 0.12, "sawtooth", 0.03, 900); },
   boom() { if (ac) { noise(ac.currentTime, 0.35, 0.3, 300); voice(ac.currentTime, 180, 0.3, "triangle", 0.2, 40); } },
-  hit()  { if (ac) voice(ac.currentTime, 900, 0.05, "pulse", 0.06, 1400); },
-  die()  { if (ac) { noise(ac.currentTime, 1.0, 0.35, 150); voice(ac.currentTime, 440, 1.0, "pulse", 0.12, 30); } },
+  pop() { if (ac) { noise(ac.currentTime, 0.12, 0.18, 900); voice(ac.currentTime, 500, 0.1, "square", 0.04, 120); } },
+  hit() { if (ac) voice(ac.currentTime, 900, 0.05, "square", 0.04, 1400); },
+  die() { if (ac) { noise(ac.currentTime, 1.0, 0.35, 150); voice(ac.currentTime, 440, 1.0, "square", 0.08, 30); } },
+  power() { if (ac) [0, 4, 7, 12, 16].forEach((n, k) => voice(ac.currentTime + k * 0.05, F(72 + n), 0.09, "square", 0.05)); },
+  bomb() { if (ac) { noise(ac.currentTime, 1.4, 0.45, 60); voice(ac.currentTime, 90, 1.2, "triangle", 0.35, 25); } },
+  shield() { if (ac) voice(ac.currentTime, 300, 0.25, "square", 0.06, 1200); },
 };
 
 // ---------- input ----------
@@ -141,136 +261,350 @@ cv.addEventListener("pointerdown", e => { audio(); touch = toGame(e); if (canSta
 addEventListener("pointermove", e => { if (touch) touch = toGame(e); });
 addEventListener("pointerup", () => { touch = null; });
 
-// ---------- world ----------
-const stars = []; for (let i = 0; i < 70; i++) stars.push({ x: Math.random() * W, y: 14 + Math.random() * 150, z: 1 + Math.floor(Math.random() * 3) });
-const hills = []; { let h = 18; for (let i = 0; i < 400; i++) { h += (Math.random() - 0.5) * 4; h = Math.max(6, Math.min(30, h)); hills.push(Math.round(h)); } }
-let hillX = 0, mode = "title", t = 0;
-let ship = { x: 30, y: 90 }, shots = [], enemies = [], bombs = [], parts = [], score = 0, lives = 3, wave = 0, spawnT = 60, inv = 0, boss = null, shake = 0;
+// ---------- bakgrund: sex lager parallax ----------
+const stars = []; for (let i = 0; i < 80; i++) stars.push({ x: Math.random() * W, y: 12 + Math.random() * 120, z: 1 + Math.floor(Math.random() * 3) });
+const tri = u => Math.abs(((u % 1) + 1) % 1 * 2 - 1);
+const GL = 640, hills = [];
+for (let x = 0; x < GL; x++) hills.push(Math.round(17 + 7 * Math.sin(6.2832 * 3 * x / GL) + 4 * Math.sin(6.2832 * 7 * x / GL + 1) + 2 * Math.sin(6.2832 * 17 * x / GL + 2)));
+const [MNT, mx] = mk(512, 80);  // fjärran berg
+for (let x = 0; x < 512; x++) {
+  const h = Math.round(22 + 26 * tri(x * 5 / 512) + 10 * tri(x * 13 / 512 + 0.3) + 3 * tri(x * 41 / 512));
+  mx.fillStyle = P.purple; mx.fillRect(x, 80 - h, 1, h);
+  if (h > 46) { mx.fillStyle = P.lblue; mx.fillRect(x, 80 - h, 1, Math.min(4, h - 46)); }
+}
+const [CITY, cx] = mk(480, 50);  // stad med blinkande fönster
+const WIN = [];
+{ let x = 0; while (x < 480) {
+  const w = 7 + Math.floor(Math.random() * 12), h = 8 + Math.floor(Math.random() * 30);
+  cx.fillStyle = P.blue; cx.fillRect(x, 50 - h, Math.min(w, 480 - x), h);
+  cx.fillStyle = P.black; cx.fillRect(x + w - 1, 50 - h, 1, h);
+  if (h > 32) { cx.fillStyle = P.lred; cx.fillRect(x + (w >> 1), 50 - h - 5, 1, 5); WIN.push({ x: x + (w >> 1), y: 50 - h - 6, beacon: 1 }); }
+  for (let wy = 50 - h + 4; wy < 46; wy += 5) for (let wx = x + 2; wx < x + w - 3; wx += 3)
+    if (Math.random() < 0.35) { cx.fillStyle = Math.random() < 0.7 ? P.orange : P.lblue; cx.fillRect(wx, wy, 1, 2); if (Math.random() < 0.05) WIN.push({ x: wx, y: wy }); }
+  x += w + Math.floor(Math.random() * 3);
+} }
+const [PLAN, px] = mk(64, 40);  // planet med ring
+for (let y = 0; y < 40; y++) for (let x = 0; x < 64; x++) {
+  const dx = x - 32, dy = y - 20, r = Math.hypot(dx, dy);
+  const ring = Math.abs(dy - dx * 0.22) < 1.6 && Math.abs(dx) < 31 && Math.abs(dx) > 8;
+  const front = ring && (dy - dx * 0.22) > -0.4;
+  if (r < 15 && !(ring && front)) {
+    const l = (-dx - dy) / 15 + Math.sin(dy * 0.9) * 0.25, d = ((x + y) & 1) ? 0.15 : -0.15;
+    px.fillStyle = l + d > 0.55 ? P.lgrey : l + d > -0.1 ? P.lred : l + d > -0.7 ? P.red : P.brown; px.fillRect(x, y, 1, 1);
+  } else if (ring && (r >= 15 || front)) { px.fillStyle = Math.abs(dx) > 24 ? P.grey : P.yellow; px.fillRect(x, y, 1, 1); }
+}
+let rocks = [];
+let scroll = 0, mode = "title", t = 0, flashT = 0;
+const groundAt = sx => { const i = ((Math.floor(sx + scroll) % GL) + GL) % GL; return H - 10 - hills[i]; };
+
+// ---------- spelet ----------
+let ship, shots, enemies, bombs, parts, caps, popups, trail, score = 0, lives = 3, wave = 0, spawnT = 60, inv = 0, boss = null, shake = 0, spiderT = 400;
+let weapon = "N", wlvl = 1, options = 0, shieldOn = false, speed = 0, eid = 0;
 let hi = +(localStorage.getItem("quants_hi") || 0);
 const canStart = () => mode === "title" || (mode === "over" && t > 60);
-function startGame() {
-  ship = { x: 30, y: 90 }; shots = []; enemies = []; bombs = []; parts = [];
-  score = 0; lives = 3; wave = 0; spawnT = 60; inv = 90; boss = null; shake = 0; mode = "play";
+function reset() {
+  ship = { x: 30, y: 90 }; shots = []; enemies = []; bombs = []; parts = []; caps = []; popups = []; trail = [];
+  boss = null; shake = 0;
 }
+reset();
+function startGame() {
+  reset(); score = 0; lives = 3; wave = 0; spawnT = 60; inv = 90; spiderT = 400; mode = "play";
+  weapon = "N"; wlvl = 1; options = 0; shieldOn = false; speed = 0;
+}
+const CAPS = { S: "SPREAD", L: "LASER", O: "OPTION", F: "FORCE FIELD", B: "SMART BOMB", V: "SPEED UP", "1": "1 UP" };
+function dropCap(x, y) {
+  const r = Math.random() * 100;
+  const k = r < 24 ? "S" : r < 44 ? "L" : r < 60 ? "O" : r < 74 ? "F" : r < 86 ? "B" : r < 95 ? "V" : "1";
+  caps.push({ x, y, k, ph: Math.random() * 6 });
+}
+function popup(s, c) { popups.push({ s, c: c || P.white, life: 70 }); }
 function spawnWave() {
   wave++;
-  if (wave % 6 === 0) {  // stort huvud
-    boss = { x: W + 10, y: 70, hp: 25 + wave * 3, max: 25 + wave * 3, s: 3, flash: 0, ph: 0 };
-    return;
-  }
-  const n = 4 + Math.min(4, Math.floor(wave / 2)), y0 = 30 + Math.random() * 110, amp = 15 + Math.random() * 30;
-  const kind = wave % 3;
-  for (let i = 0; i < n; i++) enemies.push({ x: W + 10 + i * 26, y0, y: y0, amp, ph: i * 0.6, kind, sp: 1.1 + wave * 0.06, hp: 1, flash: 0 });
+  if (wave % 6 === 0) { const hp = 30 + wave * 4; boss = { x: W + 10, y: 70, hp, max: hp, flash: 0, ph: 0, cd: 60 }; return; }
+  const sp = 1.1 + wave * 0.06, pat = (wave - 1) % 5;
+  const heads = (y0, n) => {
+    const grp = { left: n, esc: false }, amp = 15 + Math.random() * 25, kind = Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) enemies.push({ id: eid++, type: "head", x: W + 10 + i * 26, y0, y: y0, amp, ph: i * 0.6, kind, sp, hp: 1, flash: 0, grp });
+  };
+  const snake = (y0, n) => {
+    const amp = 25 + Math.random() * 20, s = { id: eid++, type: "snake", x: W + 10, y0, y: y0, amp, ph: 0, sp: 1.0 + wave * 0.05, hp: 4, flash: 0, hist: [], segs: [] };
+    for (let k = 0; k < (n + 1) * 6 + 2; k++) s.hist.push({ x: s.x + 9 + k * s.sp, y: y0 + Math.sin(-k * 0.05) * amp + 16 });
+    for (let i = 0; i < n; i++) s.segs.push({ alive: true, flash: 0 });
+    enemies.push(s);
+  };
+  const n = 4 + Math.min(4, Math.floor(wave / 2)), sl = 8 + Math.min(8, wave);
+  if (pat === 0) heads(30 + Math.random() * 100, n);
+  else if (pat === 1) snake(50 + Math.random() * 50, sl);
+  else if (pat === 2) { heads(25 + Math.random() * 30, n); heads(95 + Math.random() * 30, n - 1); }
+  else if (pat === 3) { snake(40, sl); heads(110, n - 2); }
+  else { snake(35, sl - 2); snake(105, sl - 2); enemies[enemies.length - 1].ph = 3; }
 }
+function spawnSpider() { enemies.push({ id: eid++, type: "spider", x: W + 8, y: 0, dir: Math.random() < 0.5 ? 1 : -1, walk: 0, hp: 2, flash: 0, cd: 60 + Math.random() * 80 }); }
 function burst(x, y, n, cols) {
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 0.5 + Math.random() * 2.5;
     parts.push({ x, y, vx: Math.cos(a) * v - 0.8, vy: Math.sin(a) * v, life: 20 + Math.random() * 25, c: cols[i % cols.length] }); }
 }
 const hitBox = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+const GREEN = [P.lgreen, P.green, P.yellow, P.white, P.black];
+// alla träffbara delar: [nyckel, box, träff(skada)]
+function targets(e) {
+  if (e.type === "head") return e.hp > 0 ? [[e.id, { x: e.x + 12, y: e.y + 17, w: 22, h: 30 }, d => hurtHead(e, d)]] : [];
+  if (e.type === "spider") return e.hp > 0 ? [[e.id, { x: e.x + 7, y: e.y + 11, w: 20, h: 20 }, d => hurtSpider(e, d)]] : [];
+  const out = [];
+  if (e.hp > 0) out.push([e.id + ":h", { x: e.x + 9, y: e.y + 14, w: 16, h: 24 }, d => hurtSnake(e, d)]);
+  e.segs.forEach((sg, i) => { if (!sg.alive) return; const p = e.hist[(i + 1) * 6];
+    if (p) out.push([e.id + ":" + i, { x: p.x, y: p.y, w: 7, h: 7 }, () => { sg.alive = false; score += 50; burst(p.x, p.y, 10, GREEN); sfx.pop(); }]); });
+  return out;
+}
+function hurtHead(e, d) {
+  e.hp -= d; e.flash = 3; if (e.hp > 0) return;
+  score += 100; burst(e.x + 12, e.y + 17, 22, GREEN); sfx.boom(); shake = 4;
+  if (--e.grp.left === 0 && !e.grp.esc) { dropCap(e.x + 8, e.y + 14); score += 500; popup("WAVE BONUS 500", P.yellow); }
+}
+function hurtSpider(e, d) {
+  e.hp -= d; e.flash = 3; if (e.hp > 0) return;
+  score += 200; burst(e.x + 6, e.y + 9, 18, [P.lgreen, P.green, P.lgrey, P.white]); sfx.boom(); shake = 3;
+  if (Math.random() < 0.3) dropCap(e.x, e.y - 6);
+}
+function hurtSnake(e, d) {
+  e.hp -= d; e.flash = 3; sfx.hit(); if (e.hp > 0) return;
+  score += 500; burst(e.x + 9, e.y + 14, 26, GREEN); sfx.boom(); shake = 8;
+  e.segs.forEach((sg, i) => { if (!sg.alive) return; const p = e.hist[(i + 1) * 6]; sg.alive = false;
+    if (p) { score += 50; parts.push({ x: p.x, y: p.y, vx: 0, vy: 0, life: 4 + i * 3, c: P.black, pop: 1 }); } });
+  dropCap(e.x + 4, e.y + 10);
+}
+function fire(x, y) {
+  if (weapon === "L") { shots.push({ x, y, vx: 7, vy: 0, w: 12 + wlvl * 8, laser: true, dmg: wlvl === 3 ? 2 : 1, hit: new Set() }); return; }
+  if (weapon === "S") { const vs = wlvl === 1 ? [-0.9, 0, 0.9] : [-1.6, -0.7, 0, 0.7, 1.6]; for (const v of vs) shots.push({ x, y, vx: 6, vy: v, w: 6, dmg: 1 }); return; }
+  if (wlvl === 1) shots.push({ x, y, vx: 6, vy: 0, w: 6, dmg: 1 });
+  else { shots.push({ x, y: y - 2, vx: 6.5, vy: 0, w: 6, dmg: 1 }); shots.push({ x, y: y + 2, vx: 6.5, vy: 0, w: 6, dmg: 1 }); }
+}
+const fireRate = () => weapon === "L" ? [13, 10, 8][wlvl - 1] : weapon === "S" ? [11, 10, 7][wlvl - 1] : [9, 7, 5][wlvl - 1];
+function takeCap(c) {
+  sfx.power(); score += 100;
+  if (c.k === "S" || c.k === "L") { if (weapon === c.k) wlvl = Math.min(3, wlvl + 1); else weapon = c.k; popup(CAPS[c.k] + " " + wlvl, P.cyan); return; }
+  if (c.k === "O") { if (options < 2) options++; else score += 1000; popup(options < 2 ? "OPTION" : "OPTIONS MAX", P.yellow); return; }
+  if (c.k === "F") { shieldOn = true; popup("FORCE FIELD", P.cyan); return; }
+  if (c.k === "V") { speed = Math.min(2, speed + 1); popup("SPEED UP", P.lgreen); return; }
+  if (c.k === "1") { lives = Math.min(5, lives + 1); popup("1 UP!", P.white); return; }
+  if (c.k === "B") { popup("SMART BOMB!", P.lred); smartBomb(); }
+}
+function smartBomb() {
+  flashT = 10; shake = 16; sfx.bomb(); bombs = [];
+  for (const e of enemies) for (const [, , hit] of targets(e)) hit(4);
+  if (boss) { boss.hp -= 12; boss.flash = 6; if (boss.hp <= 0) killBoss(); }
+}
+function killBoss() {
+  score += 5000; for (let k = 0; k < 8; k++) burst(boss.x + Math.random() * 72, boss.y + Math.random() * 100, 25, [P.lgreen, P.yellow, P.white, P.lred]);
+  sfx.boom(); sfx.die(); shake = 22; flashT = 4; dropCap(boss.x + 20, boss.y + 30); dropCap(boss.x + 40, boss.y + 60);
+  popup("BIG HEAD DOWN! 5000", P.yellow); boss = null; spawnT = 120;
+}
+function aim(x, y, sp) { const dx = ship.x + 6 - x, dy = ship.y + 4 - y, l = Math.hypot(dx, dy) || 1; return { x, y, vx: dx / l * sp, vy: dy / l * sp }; }
 
 function update() {
-  t++; hillX += 1.2;
-  for (const s of stars) { s.x -= s.z * 0.5; if (s.x < 0) { s.x = W; s.y = 14 + Math.random() * 150; } }
-  if (mode !== "play") { for (const p of parts) { p.x += p.vx; p.y += p.vy; p.life--; } parts = parts.filter(p => p.life > 0); return; }
+  t++; scroll += 1.2;
+  for (const s of stars) { s.x -= s.z * 0.35; if (s.x < 0) { s.x = W; s.y = 12 + Math.random() * 120; } }
+  if (Math.random() < 0.012) rocks.push({ x: W + 4, h: 6 + Math.floor(Math.random() * 14), w: 6 + Math.floor(Math.random() * 10) });
+  for (const r of rocks) r.x -= 2.4; rocks = rocks.filter(r => r.x > -30);
+  for (const p of popups) p.life--; popups = popups.filter(p => p.life > 0);
+  if (flashT) flashT--;
+  const stepParts = () => { for (const p of parts) { if (p.pop && p.life === 1) { burst(p.x, p.y, 10, GREEN); sfx.pop(); } p.x += p.vx; p.y += p.vy; p.vx *= 0.97; p.vy *= 0.97; p.life--; } parts = parts.filter(p => p.life > 0); };
+  if (mode !== "play") { stepParts(); return; }
   // skeppet
-  const sp = 2.2;
+  const sp = 2.1 + speed * 0.55;
   if (touch) { ship.x += Math.max(-sp, Math.min(sp, (touch.x - 30 - ship.x) * 0.2)); ship.y += Math.max(-sp, Math.min(sp, (touch.y - 4 - ship.y) * 0.2)); }
   if (keys.arrowup || keys.w) ship.y -= sp; if (keys.arrowdown || keys.s) ship.y += sp;
   if (keys.arrowleft || keys.a) ship.x -= sp; if (keys.arrowright || keys.d) ship.x += sp;
   ship.x = Math.max(2, Math.min(W - 60, ship.x)); ship.y = Math.max(12, Math.min(H - 40, ship.y));
+  const lt = trail[0]; if (!lt || lt.x !== ship.x || lt.y !== ship.y) { trail.unshift({ x: ship.x, y: ship.y }); if (trail.length > 40) trail.pop(); }
+  const optPos = k => { const p = trail[Math.min(trail.length - 1, (k + 1) * 14)] || ship; return { x: p.x + 2, y: p.y + 2 }; };
   const firing = keys[" "] || keys.x || keys.z || keys.control || touch;
-  if (firing && t % 9 === 0) { shots.push({ x: ship.x + 12, y: ship.y + 4 }); sfx.shot(); }
-  for (const s of shots) s.x += 6; shots = shots.filter(s => s.x < W);
+  if (firing && t % fireRate() === 0) {
+    fire(ship.x + 12, ship.y + 4);
+    for (let k = 0; k < options; k++) { const o = optPos(k); fire(o.x + 5, o.y + 2); }
+    weapon === "L" ? sfx.laser() : sfx.shot();
+  }
+  for (const s of shots) { s.x += s.vx; s.y += s.vy; } shots = shots.filter(s => s.x < W + 30 && s.y > 10 && s.y < H);
   // fiender
-  if (!boss && enemies.length === 0 && --spawnT <= 0) { spawnWave(); spawnT = 50; }
+  const blocking = enemies.some(e => e.type !== "spider");
+  if (!boss && !blocking && --spawnT <= 0) { spawnWave(); spawnT = 50; }
+  if (wave >= 2 && !boss && --spiderT <= 0) { if (enemies.filter(e => e.type === "spider").length < 2 + (wave >> 2)) spawnSpider(); spiderT = 160 + Math.random() * 200 - Math.min(80, wave * 6); }
+  const shootP = 0.003 + wave * 0.0006;
   for (const e of enemies) {
-    e.x -= e.sp; e.ph += 0.05;
-    e.y = e.kind === 1 ? e.y0 + Math.sin(e.ph) * e.amp : e.kind === 2 ? e.y0 + Math.sin(e.ph * 2) * e.amp * 0.5 + Math.cos(e.ph) * 10 : e.y0 + Math.sin(e.ph * 0.7) * e.amp;
-    e.y = Math.max(12, Math.min(H - 60, e.y));
     if (e.flash) e.flash--;
-    if (Math.random() < 0.003 + wave * 0.0006 && e.x < W - 20 && e.x > ship.x + 40) bombs.push({ x: e.x, y: e.y + 16, vx: -1.6, vy: (ship.y - e.y - 12) / 90 });
-  }
-  enemies = enemies.filter(e => e.x > -30 && e.hp > 0);
-  if (boss) {
-    boss.ph += 0.02; if (boss.x > W - 90) boss.x -= 0.6; boss.y = 48 + Math.sin(boss.ph) * 34; if (boss.flash) boss.flash--;
-    if (t % Math.max(18, 45 - wave) === 0) for (let k = -1; k <= 1; k++) bombs.push({ x: boss.x, y: boss.y + 60, vx: -1.8, vy: k * 0.6 });
-  }
-  for (const b of bombs) { b.x += b.vx; b.y += b.vy; } bombs = bombs.filter(b => b.x > -4 && b.y > 0 && b.y < H);
-  // träffar
-  for (const s of shots) {
-    const sb = { x: s.x + 3, y: s.y, w: 6, h: 2 };
-    for (const e of enemies) if (e.hp > 0 && hitBox(sb, { x: e.x + 12, y: e.y + 17, w: 22, h: 30 })) {
-      e.hp--; s.x = W + 99; score += 100; burst(e.x + 12, e.y + 17, 22, [P.lgreen, P.green, P.yellow, P.white, P.black]); sfx.boom(); shake = 4; }
-    if (boss && hitBox(sb, { x: boss.x + 36, y: boss.y + 52, w: 66, h: 90 })) {
-      s.x = W + 99; boss.hp--; boss.flash = 3; sfx.hit();
-      if (boss.hp <= 0) { score += 5000; for (let k = 0; k < 6; k++) burst(boss.x + Math.random() * 72, boss.y + Math.random() * 100, 25, [P.lgreen, P.yellow, P.white, P.lred]); sfx.boom(); sfx.die(); shake = 20; boss = null; spawnT = 120; }
+    if (e.type === "head") {
+      e.x -= e.sp; e.ph += 0.05;
+      e.y = e.kind === 1 ? e.y0 + Math.sin(e.ph) * e.amp : e.kind === 2 ? e.y0 + Math.sin(e.ph * 2) * e.amp * 0.5 + Math.cos(e.ph) * 10 : e.y0 + Math.sin(e.ph * 0.7) * e.amp;
+      e.y = Math.max(12, Math.min(H - 60, e.y));
+      if (Math.random() < shootP && e.x < W - 20 && e.x > ship.x + 40) bombs.push({ x: e.x, y: e.y + 16, vx: -1.6, vy: (ship.y - e.y - 12) / 90 });
+      if (e.x < -30 && e.hp > 0) { e.grp.esc = true; e.hp = 0; }
+    } else if (e.type === "snake") {
+      e.x -= e.sp; e.ph += 0.045; e.y = Math.max(14, Math.min(H - 62, e.y0 + Math.sin(e.ph) * e.amp));
+      e.hist.unshift({ x: e.x + 9, y: e.y + 16 }); e.hist.length = (e.segs.length + 1) * 6 + 2;
+      e.segs.forEach(sg => sg.flash && sg.flash--);
+      if (e.hp > 0 && Math.random() < shootP * 1.5 && e.x < W - 20 && e.x > ship.x + 40) bombs.push(aim(e.x, e.y + 14, 1.7));
+      const tail = e.hist[e.hist.length - 1];
+      if (tail && tail.x < -20) e.gone = true;
+      if (e.hp <= 0 && e.segs.every(sg => !sg.alive)) e.gone = true;
+    } else {
+      e.walk += 0.25; e.x -= 1.2 + e.dir * 0.45; e.y = groundAt(e.x + 8) - 22;
+      if (e.x < W - 30 && --e.cd <= 0) { bombs.push(aim(e.x + 6, e.y + 4, 1.5)); e.cd = 90 + Math.random() * 90 - Math.min(40, wave * 3); }
+      if (e.x < -24) e.hp = 0;
     }
   }
+  enemies = enemies.filter(e => e.type === "snake" ? !e.gone : e.hp > 0);
+  if (boss) {
+    boss.ph += 0.02; if (boss.x > W - 90) boss.x -= 0.6; boss.y = 48 + Math.sin(boss.ph) * 34; if (boss.flash) boss.flash--;
+    if (boss.x <= W - 90) {
+      if (t % Math.max(18, 45 - wave) === 0) for (let k = -1; k <= 1; k++) bombs.push({ x: boss.x, y: boss.y + 60, vx: -1.8, vy: k * 0.6 });
+      if (boss.hp < boss.max / 2 && --boss.cd <= 0) { for (let k = 0; k < 10; k++) { const a = k * 0.628 + t * 0.01; bombs.push({ x: boss.x + 36, y: boss.y + 52, vx: Math.cos(a) * 1.3, vy: Math.sin(a) * 1.3 }); } boss.cd = 85; }
+    }
+  }
+  for (const b of bombs) { b.x += b.vx; b.y += b.vy; } bombs = bombs.filter(b => b.x > -4 && b.x < W + 4 && b.y > 10 && b.y < H);
+  // träffar
+  for (const s of shots) {
+    if (s.x > W + 20) continue;
+    const sb = { x: s.x + s.w / 2, y: s.y, w: s.w, h: s.laser ? 3 : 2 };
+    for (const e of enemies) for (const [key, box, hit] of targets(e)) {
+      if (s.x > W + 20 || (s.laser && s.hit.has(key))) continue;
+      if (hitBox(sb, box)) { hit(s.dmg); if (s.laser) s.hit.add(key); else s.x = W + 99; }
+    }
+    if (boss && s.x <= W + 20 && hitBox(sb, { x: boss.x + 36, y: boss.y + 52, w: 66, h: 90 }) && !(s.laser && s.hit.has("boss"))) {
+      if (s.laser) s.hit.add("boss"); else s.x = W + 99;
+      boss.hp -= s.dmg; boss.flash = 3; sfx.hit(); if (boss.hp <= 0) killBoss();
+    }
+  }
+  // kapslar
+  for (const c of caps) { c.x -= 0.6; c.ph += 0.08; c.y += Math.sin(c.ph) * 0.5; }
+  caps = caps.filter(c => { if (hitBox({ x: ship.x + 6, y: ship.y + 4, w: 14, h: 11 }, { x: c.x + 4, y: c.y + 4, w: 9, h: 9 })) { takeCap(c); return false; } return c.x > -10; });
   if (inv > 0) inv--;
   else {
     const me = { x: ship.x + 6, y: ship.y + 4, w: 10, h: 6 };
-    let dead = bombs.some(b => hitBox(me, { x: b.x, y: b.y, w: 3, h: 3 })) ||
-      enemies.some(e => hitBox(me, { x: e.x + 12, y: e.y + 17, w: 18, h: 26 })) ||
+    let hitB = bombs.findIndex(b => hitBox(me, { x: b.x, y: b.y, w: 3, h: 3 }));
+    let dead = hitB >= 0 || enemies.some(e => targets(e).some(([, box]) => hitBox(me, { x: box.x, y: box.y, w: box.w * 0.8, h: box.h * 0.85 }))) ||
       (boss && hitBox(me, { x: boss.x + 36, y: boss.y + 52, w: 60, h: 84 }));
-    if (dead) {
+    if (dead && shieldOn) { shieldOn = false; inv = 70; sfx.shield(); burst(ship.x + 6, ship.y + 4, 20, [P.cyan, P.white]); if (hitB >= 0) bombs.splice(hitB, 1); popup("FIELD LOST", P.cyan); }
+    else if (dead) {
       lives--; burst(ship.x + 6, ship.y + 4, 40, [P.cyan, P.white, P.yellow, P.lblue]); sfx.die(); shake = 14; bombs = [];
+      if (weapon !== "N" || wlvl > 1) { if (wlvl > 1) wlvl--; else weapon = "N"; }
+      options = Math.max(0, options - 1); speed = Math.max(0, speed - 1);
       if (lives <= 0) { mode = "over"; t = 0; if (score > hi) { hi = score; localStorage.setItem("quants_hi", hi); } }
-      else { inv = 120; ship.x = 30; ship.y = 90; }
+      else { inv = 120; ship.x = 30; ship.y = 90; trail = []; }
     }
   }
-  for (const p of parts) { p.x += p.vx; p.y += p.vy; p.vx *= 0.97; p.vy *= 0.97; p.life--; } parts = parts.filter(p => p.life > 0);
+  stepParts();
   if (shake) shake--;
 }
 
 const RASTER = [P.blue, P.purple, P.lblue, P.cyan, P.lblue, P.purple, P.blue];
+function wrapDraw(img, speed, y) { const w = img.width, o = Math.floor(scroll * speed) % w; g.drawImage(img, -o, y); g.drawImage(img, w - o, y); }
+function pline(x0, y0, x1, y1) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
+  for (let i = 0; i <= n; i++) g.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), 1, 1); }
+function drawSpider(e) {
+  const x = Math.round(e.x), y = Math.round(e.y), foot = y + 22;
+  for (const sd of [-1, 1]) for (let k = 0; k < 4; k++) {
+    const lift = Math.max(0, Math.round(Math.sin(e.walk + k * 1.6 + (sd > 0 ? 3.1 : 0)) * 3));
+    const hx = x + 7 + sd * 3, hy = y + 10 + k, kx = hx + sd * (5 + k * 2), ky = y + 2 + k - lift, fx = hx + sd * (7 + k * 3);
+    g.fillStyle = e.flash ? P.white : k % 2 ? P.green : P.lgreen;
+    pline(hx, hy, kx, ky); pline(kx, ky, fx, foot - lift);
+  }
+  g.drawImage(e.flash && FLASH ? FLASH : ALIEN, x, y, 14, 20);
+}
 function draw() {
   g.save();
   if (shake) g.translate(Math.round((Math.random() - 0.5) * shake * 0.6), Math.round((Math.random() - 0.5) * shake * 0.6));
   g.fillStyle = P.black; g.fillRect(-10, -10, W + 20, H + 20);
   for (const s of stars) { g.fillStyle = s.z === 3 ? P.white : s.z === 2 ? P.lgrey : P.dgrey; g.fillRect(Math.round(s.x), Math.round(s.y), s.z === 3 ? 2 : 1, 1); }
-  // berg som rullar
+  const plx = 230 - ((scroll * 0.04) % (W + 120));  g.drawImage(PLAN, Math.round(plx < -70 ? plx + W + 120 : plx), 22);
+  wrapDraw(MNT, 0.18, H - 34 - 80 + 14);
+  wrapDraw(CITY, 0.45, H - 64);
+  { const o = Math.floor(scroll * 0.45) % CITY.width;  // blink
+    for (const w of WIN) if (w.beacon ? (t >> 4) % 2 : ((t + w.x * 7) >> 5) % 3 === 0) { g.fillStyle = w.beacon ? P.red : P.black;
+      let sx = w.x - o; if (sx < -2) sx += CITY.width; g.fillRect(sx, H - 64 + w.y, 1, w.beacon ? 1 : 2); } }
   for (let x = 0; x < W; x++) {
-    const i = Math.floor(x + hillX), h = hills[i % hills.length], h2 = hills[(Math.floor(x + hillX * 0.5) + 200) % hills.length];
-    g.fillStyle = P.dgrey; g.fillRect(x, H - 22 - h2 * 1.4, 1, h2 * 1.4);
-    g.fillStyle = P.brown; g.fillRect(x, H - 10 - h, 1, h);
+    const top = groundAt(x), h = H - 10 - top;
+    g.fillStyle = P.brown; g.fillRect(x, top, 1, h);
+    g.fillStyle = P.orange; g.fillRect(x, top, 1, 2);
+    if (((x + Math.floor(scroll)) % 9) === 0) { g.fillStyle = P.red; g.fillRect(x, top + 5, 1, 1); }
   }
   for (let i = 0; i < 7; i++) { g.fillStyle = RASTER[(i + (t >> 3)) % RASTER.length]; g.fillRect(0, H - 10 + Math.floor(i * 10 / 7), W, 2); }
-  for (const e of enemies) g.drawImage(e.flash && FLASH ? FLASH : ALIEN, Math.round(e.x), Math.round(e.y));
+  for (const e of enemies) {
+    if (e.type === "head") { if (e.hp > 0) g.drawImage(e.flash && FLASH ? FLASH : ALIEN, Math.round(e.x), Math.round(e.y)); }
+    else if (e.type === "spider") drawSpider(e);
+    else {
+      for (let i = e.segs.length - 1; i >= 0; i--) { const sg = e.segs[i], p = e.hist[(i + 1) * 6]; if (sg.alive && p) drawBall(Math.round(p.x - 3), Math.round(p.y - 3), false); }
+      if (e.hp > 0) g.drawImage(e.flash && FLASH ? FLASH : ALIEN, Math.round(e.x), Math.round(e.y), 18, 26);
+    }
+  }
   if (boss) {
-    g.imageSmoothingEnabled = false;
     g.drawImage(boss.flash && FLASH ? FLASH : ALIEN, Math.round(boss.x), Math.round(boss.y), ALIEN.width * 3, ALIEN.height * 3);
-    g.fillStyle = P.dgrey; g.fillRect(100, 13, 120, 3); g.fillStyle = P.lred; g.fillRect(100, 13, 120 * boss.hp / boss.max, 3);
+    g.fillStyle = P.dgrey; g.fillRect(100, 13, 120, 3); g.fillStyle = P.lred; g.fillRect(100, 13, 120 * Math.max(0, boss.hp) / boss.max, 3);
+  }
+  for (const c of caps) {
+    const cols = [P.lred, P.yellow, P.lgreen, P.cyan], x = Math.round(c.x), y = Math.round(c.y);
+    g.fillStyle = cols[(t >> 3) % 4]; g.fillRect(x, y, 10, 10); g.fillStyle = P.black; g.fillRect(x + 1, y + 1, 8, 8);
+    g.font = "8px C64"; g.textBaseline = "top"; g.fillStyle = cols[((t >> 3) + 2) % 4]; g.fillText(c.k, x + 1, y + 1);
   }
   for (const b of bombs) { g.fillStyle = (t >> 2) % 2 ? P.lred : P.yellow; g.fillRect(Math.round(b.x) - 1, Math.round(b.y) - 1, 3, 3); }
-  for (const s of shots) { g.fillStyle = P.yellow; g.fillRect(Math.round(s.x), Math.round(s.y), 6, 1); g.fillStyle = P.white; g.fillRect(Math.round(s.x) + 4, Math.round(s.y), 2, 1); }
-  for (const p of parts) { g.fillStyle = p.c; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
-  if (mode === "play" && !(inv > 0 && (t >> 2) % 2)) drawShip(Math.round(ship.x), Math.round(ship.y), t % 4 < 2);
+  for (const s of shots) {
+    const x = Math.round(s.x), y = Math.round(s.y);
+    if (s.laser) { g.fillStyle = P.cyan; g.fillRect(x, y - 1, s.w, 3); g.fillStyle = P.white; g.fillRect(x, y, s.w, 1); }
+    else { g.fillStyle = P.yellow; g.fillRect(x, y, 6, 1); g.fillStyle = P.white; g.fillRect(x + 4, y, 2, 1); }
+  }
+  for (const p of parts) if (!p.pop) { g.fillStyle = p.c; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
+  if (mode === "play") {
+    for (let k = 0; k < options; k++) { const p = trail[Math.min(trail.length - 1, (k + 1) * 14)] || ship; drawOpt(Math.round(p.x + 2), Math.round(p.y + 2)); }
+    if (!(inv > 0 && (t >> 2) % 2)) {
+      drawShip(Math.round(ship.x), Math.round(ship.y), t % 4 < 2);
+      if (shieldOn) { g.strokeStyle = (t >> 2) % 2 ? P.cyan : P.lblue; g.lineWidth = 1; g.beginPath(); g.arc(Math.round(ship.x) + 6.5, Math.round(ship.y) + 4.5, 10, 0, 6.29); g.stroke(); }
+    }
+  }
+  for (const r of rocks) {  // förgrund, snabbast
+    const x = Math.round(r.x);
+    for (let i = 0; i < r.w; i++) { const hh = Math.round(r.h * (1 - Math.abs(i / r.w * 2 - 1) * 0.6)); g.fillStyle = P.black; g.fillRect(x + i, H - hh, 1, hh); }
+    g.fillStyle = P.dgrey; g.fillRect(x + 1, H - Math.round(r.h * 0.7), 1, Math.round(r.h * 0.5));
+  }
   g.restore();
+  if (flashT) { g.fillStyle = flashT > 6 ? P.white : P.lblue; g.globalAlpha = flashT > 6 ? 1 : 0.5; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
   // panel
   g.fillStyle = P.blue; g.fillRect(0, 0, W, 11);
   text("SCORE " + String(mode === "title" ? 0 : score).padStart(6, "0"), 4, 2, P.white);
-  text("HI " + String(hi).padStart(6, "0"), 124, 2, P.yellow);
+  text("HI " + String(hi).padStart(6, "0"), 108, 2, P.yellow);
+  if (mode === "play") {
+    text(weapon === "N" ? "" : weapon + wlvl, 186, 2, P.cyan);
+    for (let k = 0; k < options; k++) drawOpt(206 + k * 7, 3);
+    if (shieldOn) { g.strokeStyle = P.cyan; g.beginPath(); g.arc(226, 5.5, 3.5, 0, 6.29); g.stroke(); }
+    for (let k = 0; k < speed; k++) text(">", 232 + k * 5, 2, P.lgreen);
+  }
   if (mode !== "title") for (let i = 0; i < lives; i++) { g.fillStyle = P.cyan; g.fillRect(W - 12 - i * 10, 3, 7, 5); }
   if (mode === "title") {
     const cols = [P.lred, P.yellow, P.lgreen, P.cyan, P.lblue];
-    text("ATTACK OF THE", 0, 26, P.lgrey, true);
-    text("QUANTS", 0, 38, cols[(t >> 3) % cols.length], true);
-    if (JONAS.complete) g.drawImage(JONAS, 96, 64, 48, 60);
-    if (ALIEN.complete) g.drawImage(ALIEN, 176, 54, 48, 70);
-    text("->", 152, 88, P.white);
-    text("HE CLONED HIMSELF. THEY WENT GREEN.", 0, 124, P.lgreen, true);
+    text("ATTACK OF THE", 0, 22, P.lgrey, true, 1);
+    text("QUANTS", 0, 34, cols[(t >> 3) % cols.length], true, 1);
+    if ((t >> 8) % 2 === 0) {
+      if (JONAS.complete) g.drawImage(JONAS, 96, 58, 48, 60);
+      if (ALIEN.complete) g.drawImage(ALIEN, 176, 48, 48, 70);
+      text("->", 152, 82, P.white);
+      text("HE CLONED HIMSELF. THEY WENT GREEN.", 0, 124, P.lgreen, true, 1);
+    } else {
+      text("GRAB THE CAPSULES", 0, 54, P.white, true, 1);
+      [["S", "SPREAD"], ["L", "LASER"], ["O", "OPTION"], ["F", "FORCE FIELD"], ["B", "SMART BOMB"], ["V", "SPEED"], ["1", "EXTRA LIFE"]].forEach(([k, n], i) => {
+        const x = i < 4 ? 40 : 172, y = 70 + (i % 4) * 12; g.fillStyle = [P.lred, P.yellow, P.lgreen, P.cyan][i % 4]; g.fillRect(x, y - 1, 10, 10);
+        g.fillStyle = P.black; g.fillRect(x + 1, y, 8, 8); text(k, x + 1, y, P.white); text(n, x + 14, y, P.lgrey, false, 1); });
+    }
     text("ARROWS / WASD MOVE   SPACE FIRE", 0, 140, P.lgrey, true, 1);
     text("ON A PHONE: DRAG TO FLY, IT FIRES", 0, 150, P.lgrey, true, 1);
     if ((t >> 4) % 2) text("PRESS FIRE OR TAP", 0, 164, P.white, true, 1);
     text("M MUSIC   ESC BACK", 0, 178, P.lgrey, true, 1);
   } else if (mode === "over") {
-    text("GAME OVER", 0, 80, P.lred, true);
-    text("SCORE " + score, 0, 96, P.white, true);
-    if (score >= hi && score > 0) text("NEW HIGH SCORE!", 0, 108, P.yellow, true);
-    if (t > 60 && (t >> 4) % 2) text("PRESS FIRE OR TAP", 0, 130, P.white, true);
+    text("GAME OVER", 0, 80, P.lred, true, 1);
+    text("SCORE " + score, 0, 96, P.white, true, 1);
+    if (score >= hi && score > 0) text("NEW HIGH SCORE!", 0, 108, P.yellow, true, 1);
+    if (t > 60 && (t >> 4) % 2) text("PRESS FIRE OR TAP", 0, 130, P.white, true, 1);
   } else if (boss && boss.x > W - 100) {
-    if ((t >> 3) % 2) text("WARNING: BIG HEAD", 0, 24, P.lred, true);
-  } else if (spawnT > 20 && enemies.length === 0 && wave > 0 && !boss) text("WAVE " + (wave + 1), 0, 90, P.cyan, true);
+    if ((t >> 3) % 2) text("WARNING: BIG HEAD", 0, 24, P.lred, true, 1);
+  } else if (spawnT > 20 && !enemies.some(e => e.type !== "spider") && wave > 0 && !boss) text("WAVE " + (wave + 1), 0, 90, P.cyan, true, 1);
+  if (mode === "play" && popups.length) { const p = popups[popups.length - 1]; if (p.life > 50 || (p.life >> 2) % 2) text(p.s, 0, 36, p.c, true, 1); }
 }
 
 let last = performance.now(), acc = 0;
